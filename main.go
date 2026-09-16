@@ -20,11 +20,26 @@ func main() {
 	fmt.Printf("Pokedex CLI started. Press %s+C to exit gracefully.\n", controlBtn)
 
 	done := make(chan bool)
+	inputChan := make(chan string)
+
+	scanner := bufio.NewScanner(os.Stdin)
 
 	go func() {
 		sig := <-sigs
 		fmt.Printf("\n[!] Received signal: %v. Shutting down...\n", sig)
 		done <- true
+	}()
+
+	go func() {
+		for {
+			if scanner.Scan() {
+				inputChan <- scanner.Text()
+			} else {
+				// If scanner fails (like on Ctrl+C), close the channel
+				close(inputChan)
+				return
+			}
+		}
 	}()
 
 	commands := map[string]cliCommand{
@@ -40,27 +55,30 @@ func main() {
 		},
 	}
 
-	scanner := bufio.NewScanner(os.Stdin)
+	fmt.Print("Pokedex > ")
+
 	for {
-		fmt.Print("Pokedex > ")
-		if scanner.Scan() {
-			word := strings.ToLower(strings.Fields(scanner.Text())[0])
+		select {
+		case text := <-inputChan:
+			parsed := strings.Fields(text)
+			if len(parsed) == 0 {
+				continue
+			}
+
+			word := strings.ToLower(strings.Fields(text)[0])
 
 			val, ok := commands[word]
 			if ok {
 				val.callback()
+				fmt.Print("Pokedex > ")
 			} else {
 				fmt.Printf("Your command was: %s\n", word)
 			}
 
-			select {
-			case <-done:
-				cleanup()
-				return // Exit the main function
-			default:
-				fmt.Println("select default")
-				// Continue to next iteration
-			}
+		case <-done:
+			// Handle the shutdown signal
+			cleanup()
+			return
 		}
 	}
 }
