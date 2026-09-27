@@ -42,6 +42,7 @@ func main() {
 		}
 	}()
 
+	// note: names of the commands
 	commands := map[string]cliCommand{
 		"exit": {
 			name:        "exit",
@@ -69,7 +70,18 @@ func main() {
 
 			val, ok := commands[word]
 			if ok {
-				val.callback()
+				cfg := config{
+					cmdRegistry: []cliCommand{{
+						name:        "exit",
+						description: "Exit the Pokedex",
+						callback:    commandExit,
+					}, {
+						name:        "help",
+						description: "Show help for Pokedex commands",
+						callback:    commandHelp,
+					}},
+				}
+				val.callback(&cfg)
 				fmt.Print("Pokedex > ")
 			} else {
 				fmt.Printf("Your command was: %s\n", word)
@@ -91,26 +103,37 @@ func cleanup() {
 
 func controlBtnName() string {
 	if runtime.GOOS == "darwin" {
-		return "Cmd"
+		return "Control"
 	} else {
 		return "Ctrl"
 	}
 }
 
-func commandExit() error {
+func commandExit(cfg *config) error {
 	fmt.Println("Closing the Pokedex... Goodbye!")
 
 	os.Exit(0)
 	return nil
 }
 
-func commandHelp() error {
+func commandHelp(cfg *config) error {
 	fmt.Println("Welcome to the Pokedex!")
+	fmt.Println("List of available commands:\n")
+
+	for _, cmd := range cfg.cmdRegistry {
+		fmt.Printf("Name: %s\n", cmd.name)
+		fmt.Printf("Description: %s\n", cmd.description)
+		fmt.Println()
+	}
 	return nil
 }
 
 type cliCommand struct {
 	name        string
 	description string
-	callback    func() error
+	callback    func(cfg *config) error
+}
+
+type config struct {
+	cmdRegistry []cliCommand
 }
