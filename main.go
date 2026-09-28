@@ -2,10 +2,15 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -42,21 +47,8 @@ func main() {
 		}
 	}()
 
-	// note: names of the commands
-	commands := map[string]cliCommand{
-		"exit": {
-			name:        "exit",
-			description: "Exit the Pokedex",
-			callback:    commandExit,
-		},
-		"help": {
-			name:        "help",
-			description: "Show help for Pokedex commands",
-			callback:    commandHelp,
-		},
-	}
-
 	fmt.Print("Pokedex > ")
+	cfg := initCfg()
 
 	for {
 		select {
@@ -68,23 +60,17 @@ func main() {
 
 			word := strings.ToLower(strings.Fields(text)[0])
 
-			val, ok := commands[word]
-			if ok {
-				cfg := config{
-					cmdRegistry: []cliCommand{{
-						name:        "exit",
-						description: "Exit the Pokedex",
-						callback:    commandExit,
-					}, {
-						name:        "help",
-						description: "Show help for Pokedex commands",
-						callback:    commandHelp,
-					}},
-				}
-				val.callback(&cfg)
-				fmt.Print("Pokedex > ")
+			idx := slices.IndexFunc(cfg.cmdRegistry, func(cmd cliCommand) bool {
+				return cmd.name == word
+			})
+
+			if idx == -1 {
+				fmt.Printf("Your command was: %s. Command doesn't exist.\n", word)
 			} else {
-				fmt.Printf("Your command was: %s\n", word)
+				cmd := cfg.cmdRegistry[idx]
+
+				cmd.callback(cfg)
+				fmt.Print("Pokedex > ")
 			}
 
 		case <-done:
@@ -107,6 +93,54 @@ func controlBtnName() string {
 	} else {
 		return "Ctrl"
 	}
+}
+
+func initCfg() *config {
+	cfg := config{
+		cmdRegistry: []cliCommand{{
+			name:        "exit",
+			description: "Exit the Pokedex",
+			callback:    commandExit,
+		}, {
+			name:        "help",
+			description: "Show help for Pokedex commands",
+			callback:    commandHelp,
+		},
+			{
+				name:        "map",
+				description: "TODO",
+				callback: func(cfg *config) error {
+					fmt.Println("Calling map command...")
+
+					res, err := http.Get("https://pokeapi.co/api/v2/location")
+					if err != nil {
+						log.Fatal(err)
+					}
+					body, err := io.ReadAll(res.Body)
+
+					location := Location{}
+					locErr := json.Unmarshal(body, &location)
+					if locErr != nil {
+						fmt.Println(locErr)
+					}
+
+					fmt.Println(location)
+
+					return nil
+				},
+			},
+			{
+				name:        "mapb",
+				description: "TODO",
+				callback: func(cfg *config) error {
+					fmt.Println("Calling mapb command...")
+					return nil
+				},
+			},
+		},
+	}
+
+	return &cfg
 }
 
 func commandExit(cfg *config) error {
@@ -136,4 +170,18 @@ type cliCommand struct {
 
 type config struct {
 	cmdRegistry []cliCommand
+	Next        string
+	Previous    string
+}
+
+type Location struct {
+	Count    int    `json:"count"`
+	Next     string `json:"next"`
+	Previous string `json:"previous"`
+	Results  []LocationResult
+}
+
+type LocationResult struct {
+	Name string `json:"name"`
+	Url  string `json:"url"`
 }
