@@ -118,7 +118,7 @@ func commandExit(cfg *config) error {
 
 func commandHelp(cfg *config) error {
 	fmt.Println("Welcome to the Pokedex!")
-	fmt.Println("List of available commands:\n")
+	fmt.Printf("List of available commands:\n")
 
 	for _, cmd := range cfg.cmdRegistry {
 		fmt.Printf("Name: %s\n", cmd.name)
