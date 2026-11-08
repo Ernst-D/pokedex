@@ -149,6 +149,14 @@ func initCfg() *config {
 					return nil
 				},
 			},
+			{
+				name:        "clear",
+				description: "Cleans Pokedex output",
+				callback: func(cfg *config) error {
+					fmt.Print("\033[H\033[2J")
+					return nil
+				},
+			},
 		},
 	}
 
