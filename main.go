@@ -66,6 +66,10 @@ func main() {
 
 			if idx == -1 {
 				fmt.Printf("Your command was: %s. Command doesn't exist.\n", word)
+				cmd := findCommandByName(cfg.cmdRegistry, "none")
+
+				cmd.callback(cfg)
+				fmt.Print("Pokedex > ")
 			} else {
 				cmd := cfg.cmdRegistry[idx]
 
@@ -97,15 +101,16 @@ func controlBtnName() string {
 
 func initCfg() *config {
 	cfg := config{
-		cmdRegistry: []cliCommand{{
-			name:        "exit",
-			description: "Exit the Pokedex",
-			callback:    commandExit,
-		}, {
-			name:        "help",
-			description: "Show help for Pokedex commands",
-			callback:    commandHelp,
-		},
+		cmdRegistry: []cliCommand{
+			{
+				name:        "exit",
+				description: "Exit the Pokedex",
+				callback:    commandExit,
+			}, {
+				name:        "help",
+				description: "Show help for Pokedex commands",
+				callback:    commandHelp,
+			},
 			{
 				name:        "map",
 				description: "TODO",
@@ -137,6 +142,13 @@ func initCfg() *config {
 					return nil
 				},
 			},
+			{
+				name:        "none",
+				description: "Fallback for non existing command",
+				callback: func(cfg *config) error {
+					return nil
+				},
+			},
 		},
 	}
 
@@ -160,6 +172,17 @@ func commandHelp(cfg *config) error {
 		fmt.Println()
 	}
 	return nil
+}
+
+func findCommandByName(slice []cliCommand, name string) *cliCommand {
+	for _, p := range slice {
+		if p.name == name {
+			// Return a pointer to the element to indicate success
+			// and avoid copying large structs
+			return &p
+		}
+	}
+	return nil // Not found
 }
 
 type cliCommand struct {
