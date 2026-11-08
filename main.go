@@ -51,6 +51,10 @@ func main() {
 	cfg := initCfg()
 
 	for {
+		// debug only, comment out later
+		cmd := findCommandByName(cfg.cmdRegistry, "map")
+		cmd.callback(cfg)
+		fmt.Print("Pokedex > ")
 		select {
 		case text := <-inputChan:
 			parsed := strings.Fields(text)
@@ -72,6 +76,7 @@ func main() {
 				fmt.Print("Pokedex > ")
 			} else {
 				cmd := cfg.cmdRegistry[idx]
+				// cmd := findCommandByName(cfg.cmdRegistry, "map")
 
 				cmd.callback(cfg)
 				fmt.Print("Pokedex > ")
