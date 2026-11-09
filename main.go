@@ -123,6 +123,7 @@ func initCfg() *config {
 					fmt.Println("Calling map command...")
 
 					currentUrl := cfg.Next
+					previousUrl := cfg.Previous
 					if currentUrl == "" {
 						currentUrl = "https://pokeapi.co/api/v2/location"
 					}
@@ -144,8 +145,12 @@ func initCfg() *config {
 						fmt.Println(locErr)
 					}
 
-					cfg.Next = location.Next
+					if previousUrl == "" {
+						previousUrl = currentUrl
+					}
+
 					cfg.Previous = currentUrl
+					cfg.Next = location.Next
 
 					fmt.Println(location)
 
@@ -182,6 +187,7 @@ func initCfg() *config {
 					}
 
 					cfg.Next = location.Next
+					cfg.Previous = location.Previous
 
 					fmt.Println(location)
 
