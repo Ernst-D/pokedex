@@ -52,9 +52,9 @@ func main() {
 
 	for {
 		// debug only, comment out later
-		cmd := findCommandByName(cfg.cmdRegistry, "map")
-		cmd.callback(cfg)
-		fmt.Print("Pokedex > ")
+		// cmd := findCommandByName(cfg.cmdRegistry, "map")
+		// cmd.callback(cfg)
+		// fmt.Print("Pokedex > ")
 		select {
 		case text := <-inputChan:
 			parsed := strings.Fields(text)
@@ -122,17 +122,29 @@ func initCfg() *config {
 				callback: func(cfg *config) error {
 					fmt.Println("Calling map command...")
 
-					res, err := http.Get("https://pokeapi.co/api/v2/location")
+					url := cfg.Next
+					if url == "" {
+						url = "https://pokeapi.co/api/v2/location"
+					}
+
+					res, err := http.Get(url)
 					if err != nil {
 						log.Fatal(err)
 					}
+					defer res.Body.Close()
+
 					body, err := io.ReadAll(res.Body)
+					if err != nil {
+						log.Fatal(err)
+					}
 
 					location := Location{}
 					locErr := json.Unmarshal(body, &location)
 					if locErr != nil {
 						fmt.Println(locErr)
 					}
+
+					cfg.Next = location.Next
 
 					fmt.Println(location)
 
