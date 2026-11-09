@@ -125,7 +125,7 @@ func initCfg() *config {
 					currentUrl := cfg.Next
 					previousUrl := cfg.Previous
 					if currentUrl == "" {
-						currentUrl = "https://pokeapi.co/api/v2/location"
+						currentUrl = "https://pokeapi.co/api/v2/location-area"
 					}
 
 					res, err := http.Get(currentUrl)
@@ -152,7 +152,7 @@ func initCfg() *config {
 					cfg.Previous = currentUrl
 					cfg.Next = location.Next
 
-					fmt.Println(location)
+					fmt.Println(location.Results)
 
 					return nil
 				},
@@ -189,7 +189,7 @@ func initCfg() *config {
 					cfg.Next = location.Next
 					cfg.Previous = location.Previous
 
-					fmt.Println(location)
+					fmt.Println(location.Results)
 
 					return nil
 				},
