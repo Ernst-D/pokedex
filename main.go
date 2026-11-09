@@ -118,16 +118,53 @@ func initCfg() *config {
 			},
 			{
 				name:        "map",
-				description: "TODO",
+				description: "Make request to Poke API forward",
 				callback: func(cfg *config) error {
 					fmt.Println("Calling map command...")
 
-					url := cfg.Next
-					if url == "" {
-						url = "https://pokeapi.co/api/v2/location"
+					currentUrl := cfg.Next
+					if currentUrl == "" {
+						currentUrl = "https://pokeapi.co/api/v2/location"
 					}
 
-					res, err := http.Get(url)
+					res, err := http.Get(currentUrl)
+					if err != nil {
+						log.Fatal(err)
+					}
+					defer res.Body.Close()
+
+					body, err := io.ReadAll(res.Body)
+					if err != nil {
+						log.Fatal(err)
+					}
+
+					location := Location{}
+					locErr := json.Unmarshal(body, &location)
+					if locErr != nil {
+						fmt.Println(locErr)
+					}
+
+					cfg.Next = location.Next
+					cfg.Previous = currentUrl
+
+					fmt.Println(location)
+
+					return nil
+				},
+			},
+			{
+				name:        "mapb",
+				description: "Make request to Poke API backward",
+				callback: func(cfg *config) error {
+					fmt.Println("Calling mapb command...")
+					if cfg.Previous == "" {
+						fmt.Println("No previous map command detected! Cannot go backward.")
+						return nil
+					}
+
+					previousUrl := cfg.Previous
+
+					res, err := http.Get(previousUrl)
 					if err != nil {
 						log.Fatal(err)
 					}
@@ -148,14 +185,6 @@ func initCfg() *config {
 
 					fmt.Println(location)
 
-					return nil
-				},
-			},
-			{
-				name:        "mapb",
-				description: "TODO",
-				callback: func(cfg *config) error {
-					fmt.Println("Calling mapb command...")
 					return nil
 				},
 			},
