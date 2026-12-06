@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"math/rand/v2"
+
 	"pokedex/internal/pokecache"
 )
 
@@ -115,6 +117,8 @@ func initCfg() *config {
 		// One cache for the whole app lifetime; entries live 5 minutes,
 		// long enough to navigate between map pages.
 		Cache: pokecache.NewCache(cacheInterval),
+		// Caught Pokemon, keyed by name.
+		Pokedex: make(map[string]Pokemon),
 		cmdRegistry: []cliCommand{
 			{
 				name:        "exit",
@@ -208,6 +212,41 @@ func initCfg() *config {
 				},
 			},
 			{
+				name:        "catch",
+				description: "Attempt to catch a Pokemon. Usage: catch <pokemon>",
+				callbackWithArgs: func(cfg *config, args ...string) error {
+					if len(args) != 1 {
+						fmt.Println("usage: catch <pokemon>")
+						return nil
+					}
+					pokemonName := args[0]
+					fmt.Printf("Throwing a Pokeball at %s...\n", pokemonName)
+
+					url := "https://pokeapi.co/api/v2/pokemon/" + pokemonName + "/"
+
+					pokemon := Pokemon{}
+					if err := getFromPokeAPI(cfg, url, &pokemon); err != nil {
+						fmt.Println(err)
+						return nil
+					}
+
+					// Base experience ranges from ~36 (weak) to ~608 (legendary).
+					// Higher base experience shrinks the catch window, so strong
+					// Pokemon are harder to catch.
+					catchThreshold := maxBaseExperience - pokemon.BaseExperience
+					roll := rand.IntN(maxBaseExperience)
+
+					if roll < catchThreshold {
+						cfg.Pokedex[pokemon.Name] = pokemon
+						fmt.Printf("%s was caught!\n", pokemon.Name)
+						fmt.Println("You may now inspect it with the inspect command.")
+					} else {
+						fmt.Printf("%s escaped!\n", pokemon.Name)
+					}
+					return nil
+				},
+			},
+			{
 				name:        "none",
 				description: "Fallback for non existing command",
 				callback: func(cfg *config) error {
@@ -272,9 +311,14 @@ type config struct {
 	Next        string
 	Previous    string
 	Cache       *pokecache.Cache
+	Pokedex     map[string]Pokemon
 }
 
 const cacheInterval = 5 * time.Minute
+
+// maxBaseExperience is slightly above the highest base experience in
+// PokeAPI (~608, Blissey). Used to normalize the catch roll.
+const maxBaseExperience = 610
 
 // getFromPokeAPI fetches and decodes the given URL, serving cached bytes
 // on a hit. Bad HTTP responses or invalid JSON return an error and are
@@ -325,6 +369,11 @@ type Location struct {
 type LocationResult struct {
 	Name string `json:"name"`
 	Url  string `json:"url"`
+}
+
+type Pokemon struct {
+	Name           string `json:"name"`
+	BaseExperience int    `json:"base_experience"`
 }
 
 type LocationArea struct {
