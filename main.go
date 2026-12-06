@@ -13,6 +13,9 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
+
+	"pokedex/internal/pokecache"
 )
 
 func main() {
@@ -106,6 +109,9 @@ func controlBtnName() string {
 
 func initCfg() *config {
 	cfg := config{
+		// One cache for the whole app lifetime; entries live 5 minutes,
+		// long enough to navigate between map pages.
+		Cache: pokecache.NewCache(cacheInterval),
 		cmdRegistry: []cliCommand{
 			{
 				name:        "exit",
@@ -128,13 +134,7 @@ func initCfg() *config {
 						currentUrl = "https://pokeapi.co/api/v2/location-area"
 					}
 
-					res, err := http.Get(currentUrl)
-					if err != nil {
-						log.Fatal(err)
-					}
-					defer res.Body.Close()
-
-					body, err := io.ReadAll(res.Body)
+					body, err := getFromPokeAPI(cfg, currentUrl)
 					if err != nil {
 						log.Fatal(err)
 					}
@@ -169,13 +169,7 @@ func initCfg() *config {
 
 					previousUrl := cfg.Previous
 
-					res, err := http.Get(previousUrl)
-					if err != nil {
-						log.Fatal(err)
-					}
-					defer res.Body.Close()
-
-					body, err := io.ReadAll(res.Body)
+					body, err := getFromPokeAPI(cfg, previousUrl)
 					if err != nil {
 						log.Fatal(err)
 					}
@@ -255,6 +249,34 @@ type config struct {
 	cmdRegistry []cliCommand
 	Next        string
 	Previous    string
+	Cache       *pokecache.Cache
+}
+
+const cacheInterval = 5 * time.Minute
+
+// getFromPokeAPI fetches the given URL, serving the cached body if present.
+func getFromPokeAPI(cfg *config, url string) ([]byte, error) {
+	if body, ok := cfg.Cache.Get(url); ok {
+		return body, nil
+	}
+
+	res, err := http.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("pokeapi returned status %d for %s", res.StatusCode, url)
+	}
+
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Cache.Add(url, body)
+	return body, nil
 }
 
 type Location struct {
