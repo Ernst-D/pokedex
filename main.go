@@ -79,9 +79,12 @@ func main() {
 				fmt.Print("Pokedex > ")
 			} else {
 				cmd := cfg.cmdRegistry[idx]
-				// cmd := findCommandByName(cfg.cmdRegistry, "map")
 
-				cmd.callback(cfg)
+				if cmd.callbackWithArgs != nil {
+					cmd.callbackWithArgs(cfg, parsed[1:]...)
+				} else {
+					cmd.callback(cfg)
+				}
 				fmt.Print("Pokedex > ")
 			}
 
@@ -134,7 +137,8 @@ func initCfg() *config {
 						currentUrl = "https://pokeapi.co/api/v2/location-area"
 					}
 
-					location, err := getFromPokeAPI(cfg, currentUrl)
+					location := Location{}
+					err := getFromPokeAPI(cfg, currentUrl, &location)
 					if err != nil {
 						log.Fatal(err)
 					}
@@ -163,7 +167,8 @@ func initCfg() *config {
 
 					previousUrl := cfg.Previous
 
-					location, err := getFromPokeAPI(cfg, previousUrl)
+					location := Location{}
+					err := getFromPokeAPI(cfg, previousUrl, &location)
 					if err != nil {
 						log.Fatal(err)
 					}
@@ -173,6 +178,32 @@ func initCfg() *config {
 
 					fmt.Println(location.Results)
 
+					return nil
+				},
+			},
+			{
+				name:        "explore",
+				description: "Explore a location area. Usage: explore <location-area>",
+				callbackWithArgs: func(cfg *config, args ...string) error {
+					if len(args) != 1 {
+						fmt.Println("usage: explore <location-area>")
+						return nil
+					}
+					areaName := args[0]
+					fmt.Printf("Exploring %s...\n", areaName)
+
+					url := "https://pokeapi.co/api/v2/location-area/" + areaName + "/"
+
+					area := LocationArea{}
+					if err := getFromPokeAPI(cfg, url, &area); err != nil {
+						fmt.Println(err)
+						return nil
+					}
+
+					fmt.Println("Found Pokemon:")
+					for _, encounter := range area.PokemonEncounters {
+						fmt.Printf(" - %s\n", encounter.Pokemon.Name)
+					}
 					return nil
 				},
 			},
@@ -231,6 +262,9 @@ type cliCommand struct {
 	name        string
 	description string
 	callback    func(cfg *config) error
+	// callbackWithArgs is used by commands that take CLI arguments,
+	// e.g. "explore <location-area>". Optional.
+	callbackWithArgs func(cfg *config, args ...string) error
 }
 
 type config struct {
@@ -245,42 +279,40 @@ const cacheInterval = 5 * time.Minute
 // getFromPokeAPI fetches and decodes the given URL, serving cached bytes
 // on a hit. Bad HTTP responses or invalid JSON return an error and are
 // never cached.
-func getFromPokeAPI(cfg *config, url string) (Location, error) {
-	var location Location
-
+func getFromPokeAPI(cfg *config, url string, target any) error {
 	// Cache hit: decode the cached bytes without any HTTP request.
 	if body, ok := cfg.Cache.Get(url); ok {
 		// fmt.Printf("[cache HIT] %s\n", url)
-		if err := json.Unmarshal(body, &location); err != nil {
-			return Location{}, fmt.Errorf("cached response for %s is invalid: %w", url, err)
+		if err := json.Unmarshal(body, target); err != nil {
+			return fmt.Errorf("cached response for %s is invalid: %w", url, err)
 		}
-		return location, nil
+		return nil
 	}
 
 	// Cache miss: fetch, validate the status, then decode.
 	// fmt.Printf("[network fetch] %s\n", url)
 	res, err := http.Get(url)
 	if err != nil {
-		return Location{}, err
+		return err
 	}
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		return Location{}, fmt.Errorf("pokeapi returned status %d for %s", res.StatusCode, url)
+		return fmt.Errorf("pokeapi returned status %d for %s", res.StatusCode, url)
 	}
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return Location{}, err
+		return err
 	}
 
-	if err := json.Unmarshal(body, &location); err != nil {
-		return Location{}, fmt.Errorf("invalid JSON from %s: %w", url, err)
+	if err := json.Unmarshal(body, target); err != nil {
+		return fmt.Errorf("invalid JSON from %s: %w", url, err)
 	}
 
 	// Only reached when both the request and decoding succeeded.
 	cfg.Cache.Add(url, body)
-	return location, nil
+	return nil
 }
 
 type Location struct {
@@ -293,4 +325,23 @@ type Location struct {
 type LocationResult struct {
 	Name string `json:"name"`
 	Url  string `json:"url"`
+}
+
+type LocationArea struct {
+	ID                int    `json:"id"`
+	Name              string `json:"name"`
+	GameIndex         int    `json:"game_index"`
+	PokemonEncounters []struct {
+		Pokemon struct {
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		} `json:"pokemon"`
+		VersionDetails []struct {
+			MaxChance float64 `json:"max_chance"`
+			Version   struct {
+				Name string `json:"name"`
+				URL  string `json:"url"`
+			} `json:"version"`
+		} `json:"version_details"`
+	} `json:"pokemon_encounters"`
 }
