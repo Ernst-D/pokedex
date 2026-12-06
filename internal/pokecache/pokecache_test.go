@@ -96,3 +96,49 @@ func TestConcurrentAccess(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 }
+
+func TestFreshEntriesStayAvailable(t *testing.T) {
+	interval := 100 * time.Millisecond
+	cache := NewCache(interval)
+	defer cache.Close()
+
+	key := "https://pokeapi.co/api/v2/location"
+	val := []byte("location data")
+
+	cache.Add(key, val)
+
+	// Well within the interval, the entry must still be there.
+	time.Sleep(interval / 4)
+
+	got, ok := cache.Get(key)
+	if !ok {
+		t.Fatalf("expected fresh key %q to still exist after %v", key, interval/4)
+	}
+	if !bytes.Equal(got, val) {
+		t.Errorf("got %q, want %q", got, val)
+	}
+}
+
+func TestOldEntriesAreReaped(t *testing.T) {
+	interval := 50 * time.Millisecond
+	cache := NewCache(interval)
+	defer cache.Close()
+
+	key := "https://pokeapi.co/api/v2/location"
+	val := []byte("location data")
+
+	cache.Add(key, val)
+
+	// Entry exists right after Add.
+	if _, ok := cache.Get(key); !ok {
+		t.Fatal("expected key to exist immediately after Add")
+	}
+
+	// After more than two intervals (plus a tick), the reapLoop
+	// should have removed the entry.
+	time.Sleep(3 * interval)
+
+	if _, ok := cache.Get(key); ok {
+		t.Errorf("expected key %q to be removed after %v", key, 3*interval)
+	}
+}
