@@ -127,6 +127,7 @@ func TestCatchAndInspectIntegration(t *testing.T) {
 	// With the pinned roll, a single catch attempt is guaranteed to succeed.
 	output := runREPL(t, server, "always_caught",
 		"catch magikarp",
+		"pokedex",
 		"inspect magikarp",
 		// Never attempted, so it cannot be in the Pokedex.
 		"inspect pikachu",
@@ -153,6 +154,10 @@ func TestCatchAndInspectIntegration(t *testing.T) {
 		if !strings.Contains(output, want) {
 			t.Errorf("expected inspect output to contain %q, got: %s", want, output)
 		}
+	}
+
+	if !strings.Contains(output, "Your Pokedex:") || !strings.Contains(output, " - magikarp") {
+		t.Errorf("expected pokedex listing with magikarp, got: %s", output)
 	}
 
 	if !strings.Contains(output, "No Pokemon with name pikachu has been caught!") {

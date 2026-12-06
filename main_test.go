@@ -272,6 +272,41 @@ func TestExploreUsesCache(t *testing.T) {
 	}
 }
 
+func TestPokedexCommand(t *testing.T) {
+	cfg, cleanup := newTestConfig(t, func(n int) int { return 0 })
+	defer cleanup()
+
+	pokedex := findCommand(t, cfg, "pokedex")
+
+	// Empty Pokedex: friendly message, no listing.
+	empty := withCapturedStdout(t, func() {
+		if err := pokedex.callback(cfg); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if want := "You have not caught any Pokemon yet!"; !strings.Contains(empty, want) {
+		t.Errorf("expected %q, got:\n%s", want, empty)
+	}
+
+	// After catching, the Pokemon is listed.
+	catch := findCommand(t, cfg, "catch")
+	if err := catch.callbackWithArgs(cfg, "magikarp"); err != nil {
+		t.Fatal(err)
+	}
+
+	got := withCapturedStdout(t, func() {
+		if err := pokedex.callback(cfg); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if want := "Your Pokedex:"; !strings.Contains(got, want) {
+		t.Errorf("expected %q, got:\n%s", want, got)
+	}
+	if want := " - magikarp"; !strings.Contains(got, want) {
+		t.Errorf("expected %q, got:\n%s", want, got)
+	}
+}
+
 func TestMapCommandWithMock(t *testing.T) {
 	cfg, cleanup := newTestConfig(t, func(n int) int { return 0 })
 	defer cleanup()

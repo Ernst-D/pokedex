@@ -311,6 +311,22 @@ func newCmdRegistry() []cliCommand {
 			},
 		},
 		{
+			name:        "pokedex",
+			description: "Show all Pokemon you have caught",
+			callback: func(cfg *config) error {
+				if len(cfg.Pokedex) == 0 {
+					fmt.Println("You have not caught any Pokemon yet!")
+					return nil
+				}
+
+				fmt.Println("Your Pokedex:")
+				for _, pokemon := range cfg.Pokedex {
+					fmt.Printf(" - %s\n", pokemon.Name)
+				}
+				return nil
+			},
+		},
+		{
 			name:        "none",
 			description: "Fallback for non existing command",
 			callback: func(cfg *config) error {
