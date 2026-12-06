@@ -134,15 +134,9 @@ func initCfg() *config {
 						currentUrl = "https://pokeapi.co/api/v2/location-area"
 					}
 
-					body, err := getFromPokeAPI(cfg, currentUrl)
+					location, err := getFromPokeAPI(cfg, currentUrl)
 					if err != nil {
 						log.Fatal(err)
-					}
-
-					location := Location{}
-					locErr := json.Unmarshal(body, &location)
-					if locErr != nil {
-						fmt.Println(locErr)
 					}
 
 					if previousUrl == "" {
@@ -169,15 +163,9 @@ func initCfg() *config {
 
 					previousUrl := cfg.Previous
 
-					body, err := getFromPokeAPI(cfg, previousUrl)
+					location, err := getFromPokeAPI(cfg, previousUrl)
 					if err != nil {
 						log.Fatal(err)
-					}
-
-					location := Location{}
-					locErr := json.Unmarshal(body, &location)
-					if locErr != nil {
-						fmt.Println(locErr)
 					}
 
 					cfg.Next = location.Next
@@ -254,29 +242,43 @@ type config struct {
 
 const cacheInterval = 5 * time.Minute
 
-// getFromPokeAPI fetches the given URL, serving the cached body if present.
-func getFromPokeAPI(cfg *config, url string) ([]byte, error) {
+// getFromPokeAPI fetches and decodes the given URL, serving cached bytes
+// on a hit. Bad HTTP responses or invalid JSON return an error and are
+// never cached.
+func getFromPokeAPI(cfg *config, url string) (Location, error) {
+	var location Location
+
+	// Cache hit: decode the cached bytes without any HTTP request.
 	if body, ok := cfg.Cache.Get(url); ok {
-		return body, nil
+		if err := json.Unmarshal(body, &location); err != nil {
+			return Location{}, fmt.Errorf("cached response for %s is invalid: %w", url, err)
+		}
+		return location, nil
 	}
 
+	// Cache miss: fetch, validate the status, then decode.
 	res, err := http.Get(url)
 	if err != nil {
-		return nil, err
+		return Location{}, err
 	}
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("pokeapi returned status %d for %s", res.StatusCode, url)
+		return Location{}, fmt.Errorf("pokeapi returned status %d for %s", res.StatusCode, url)
 	}
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return nil, err
+		return Location{}, err
 	}
 
+	if err := json.Unmarshal(body, &location); err != nil {
+		return Location{}, fmt.Errorf("invalid JSON from %s: %w", url, err)
+	}
+
+	// Only reached when both the request and decoding succeeded.
 	cfg.Cache.Add(url, body)
-	return body, nil
+	return location, nil
 }
 
 type Location struct {
