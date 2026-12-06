@@ -61,7 +61,13 @@ func main() {
 		// cmd.callback(cfg)
 		// fmt.Print("Pokedex > ")
 		select {
-		case text := <-inputChan:
+		case text, ok := <-inputChan:
+			if !ok {
+				// stdin reached EOF: shut down gracefully.
+				cleanup()
+				return
+			}
+
 			parsed := strings.Fields(text)
 			if len(parsed) == 0 {
 				continue
@@ -113,188 +119,213 @@ func controlBtnName() string {
 }
 
 func initCfg() *config {
+	baseURL := os.Getenv("POKEAPI_BASE_URL")
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+
+	// Test hook: POKEAPI_CATCH_ROLL=always_caught|always_escapes pins the
+	// catch roll so tests get deterministic outcomes.
+	catchRoll := rand.IntN
+	switch os.Getenv("POKEAPI_CATCH_ROLL") {
+	case "always_caught":
+		catchRoll = func(n int) int { return 0 }
+	case "always_escapes":
+		catchRoll = func(n int) int { return n - 1 }
+	}
+
 	cfg := config{
 		// One cache for the whole app lifetime; entries live 5 minutes,
 		// long enough to navigate between map pages.
 		Cache: pokecache.NewCache(cacheInterval),
 		// Caught Pokemon, keyed by name.
-		Pokedex: make(map[string]Pokemon),
-		cmdRegistry: []cliCommand{
-			{
-				name:        "exit",
-				description: "Exit the Pokedex",
-				callback:    commandExit,
-			}, {
-				name:        "help",
-				description: "Show help for Pokedex commands",
-				callback:    commandHelp,
+		Pokedex:   make(map[string]Pokemon),
+		baseURL:   baseURL,
+		catchRoll: catchRoll,
+	}
+
+	cfg.cmdRegistry = newCmdRegistry()
+
+	return &cfg
+}
+
+// newCmdRegistry returns all available commands. The callbacks receive
+// cfg as a parameter, so the registry can be built before any config
+// exists (tests build their own configs).
+func newCmdRegistry() []cliCommand {
+	return []cliCommand{
+		{
+			name:        "exit",
+			description: "Exit the Pokedex",
+			callback:    commandExit,
+		}, {
+			name:        "help",
+			description: "Show help for Pokedex commands",
+			callback:    commandHelp,
+		},
+		{
+			name:        "map",
+			description: "Make request to Poke API forward",
+			callback: func(cfg *config) error {
+				fmt.Println("Calling map command...")
+
+				currentUrl := cfg.Next
+				previousUrl := cfg.Previous
+				if currentUrl == "" {
+					currentUrl = cfg.baseURL + "/location-area"
+				}
+
+				location := Location{}
+				err := getFromPokeAPI(cfg, currentUrl, &location)
+				if err != nil {
+					log.Fatal(err)
+				}
+
+				if previousUrl == "" {
+					previousUrl = currentUrl
+				}
+
+				cfg.Previous = currentUrl
+				cfg.Next = location.Next
+
+				fmt.Println(location.Results)
+
+				return nil
 			},
-			{
-				name:        "map",
-				description: "Make request to Poke API forward",
-				callback: func(cfg *config) error {
-					fmt.Println("Calling map command...")
-
-					currentUrl := cfg.Next
-					previousUrl := cfg.Previous
-					if currentUrl == "" {
-						currentUrl = "https://pokeapi.co/api/v2/location-area"
-					}
-
-					location := Location{}
-					err := getFromPokeAPI(cfg, currentUrl, &location)
-					if err != nil {
-						log.Fatal(err)
-					}
-
-					if previousUrl == "" {
-						previousUrl = currentUrl
-					}
-
-					cfg.Previous = currentUrl
-					cfg.Next = location.Next
-
-					fmt.Println(location.Results)
-
+		},
+		{
+			name:        "mapb",
+			description: "Make request to Poke API backward",
+			callback: func(cfg *config) error {
+				fmt.Println("Calling mapb command...")
+				if cfg.Previous == "" {
+					fmt.Println("No previous map command detected! Cannot go backward.")
 					return nil
-				},
+				}
+
+				previousUrl := cfg.Previous
+
+				location := Location{}
+				err := getFromPokeAPI(cfg, previousUrl, &location)
+				if err != nil {
+					log.Fatal(err)
+				}
+
+				cfg.Next = location.Next
+				cfg.Previous = location.Previous
+
+				fmt.Println(location.Results)
+
+				return nil
 			},
-			{
-				name:        "mapb",
-				description: "Make request to Poke API backward",
-				callback: func(cfg *config) error {
-					fmt.Println("Calling mapb command...")
-					if cfg.Previous == "" {
-						fmt.Println("No previous map command detected! Cannot go backward.")
-						return nil
-					}
-
-					previousUrl := cfg.Previous
-
-					location := Location{}
-					err := getFromPokeAPI(cfg, previousUrl, &location)
-					if err != nil {
-						log.Fatal(err)
-					}
-
-					cfg.Next = location.Next
-					cfg.Previous = location.Previous
-
-					fmt.Println(location.Results)
-
+		},
+		{
+			name:        "explore",
+			description: "Explore a location area. Usage: explore <location-area>",
+			callbackWithArgs: func(cfg *config, args ...string) error {
+				if len(args) != 1 {
+					fmt.Println("usage: explore <location-area>")
 					return nil
-				},
+				}
+				areaName := args[0]
+				fmt.Printf("Exploring %s...\n", areaName)
+
+				url := cfg.baseURL + "/location-area/" + areaName + "/"
+
+				area := LocationArea{}
+				if err := getFromPokeAPI(cfg, url, &area); err != nil {
+					fmt.Println(err)
+					return nil
+				}
+
+				fmt.Println("Found Pokemon:")
+				for _, encounter := range area.PokemonEncounters {
+					fmt.Printf(" - %s\n", encounter.Pokemon.Name)
+				}
+				return nil
 			},
-			{
-				name:        "explore",
-				description: "Explore a location area. Usage: explore <location-area>",
-				callbackWithArgs: func(cfg *config, args ...string) error {
-					if len(args) != 1 {
-						fmt.Println("usage: explore <location-area>")
-						return nil
-					}
-					areaName := args[0]
-					fmt.Printf("Exploring %s...\n", areaName)
-
-					url := "https://pokeapi.co/api/v2/location-area/" + areaName + "/"
-
-					area := LocationArea{}
-					if err := getFromPokeAPI(cfg, url, &area); err != nil {
-						fmt.Println(err)
-						return nil
-					}
-
-					fmt.Println("Found Pokemon:")
-					for _, encounter := range area.PokemonEncounters {
-						fmt.Printf(" - %s\n", encounter.Pokemon.Name)
-					}
+		},
+		{
+			name:        "catch",
+			description: "Attempt to catch a Pokemon. Usage: catch <pokemon>",
+			callbackWithArgs: func(cfg *config, args ...string) error {
+				if len(args) != 1 {
+					fmt.Println("usage: catch <pokemon>")
 					return nil
-				},
+				}
+				pokemonName := args[0]
+				fmt.Printf("Throwing a Pokeball at %s...\n", pokemonName)
+
+				url := cfg.baseURL + "/pokemon/" + pokemonName + "/"
+
+				pokemon := Pokemon{}
+				if err := getFromPokeAPI(cfg, url, &pokemon); err != nil {
+					fmt.Println(err)
+					return nil
+				}
+
+				// Base experience ranges from ~36 (weak) to ~608 (legendary).
+				// Higher base experience shrinks the catch window, so strong
+				// Pokemon are harder to catch.
+				catchThreshold := maxBaseExperience - pokemon.BaseExperience
+				roll := cfg.catchRoll(maxBaseExperience)
+
+				if roll < catchThreshold {
+					cfg.Pokedex[pokemon.Name] = pokemon
+					fmt.Printf("%s was caught!\n", pokemon.Name)
+					fmt.Println("You may now inspect it with the inspect command.")
+				} else {
+					fmt.Printf("%s escaped!\n", pokemon.Name)
+				}
+				return nil
 			},
-			{
-				name:        "catch",
-				description: "Attempt to catch a Pokemon. Usage: catch <pokemon>",
-				callbackWithArgs: func(cfg *config, args ...string) error {
-					if len(args) != 1 {
-						fmt.Println("usage: catch <pokemon>")
-						return nil
-					}
-					pokemonName := args[0]
-					fmt.Printf("Throwing a Pokeball at %s...\n", pokemonName)
-
-					url := "https://pokeapi.co/api/v2/pokemon/" + pokemonName + "/"
-
-					pokemon := Pokemon{}
-					if err := getFromPokeAPI(cfg, url, &pokemon); err != nil {
-						fmt.Println(err)
-						return nil
-					}
-
-					// Base experience ranges from ~36 (weak) to ~608 (legendary).
-					// Higher base experience shrinks the catch window, so strong
-					// Pokemon are harder to catch.
-					catchThreshold := maxBaseExperience - pokemon.BaseExperience
-					roll := rand.IntN(maxBaseExperience)
-
-					if roll < catchThreshold {
-						cfg.Pokedex[pokemon.Name] = pokemon
-						fmt.Printf("%s was caught!\n", pokemon.Name)
-						fmt.Println("You may now inspect it with the inspect command.")
-					} else {
-						fmt.Printf("%s escaped!\n", pokemon.Name)
-					}
+		},
+		{
+			name:        "inspect",
+			description: "Show details of a caught Pokemon. Usage: inspect <pokemon>",
+			callbackWithArgs: func(cfg *config, args ...string) error {
+				if len(args) != 1 {
+					fmt.Println("usage: inspect <pokemon>")
 					return nil
-				},
+				}
+				pokemonName := args[0]
+
+				pokemon, ok := cfg.Pokedex[pokemonName]
+				if !ok {
+					fmt.Printf("No Pokemon with name %s has been caught!\n", pokemonName)
+					return nil
+				}
+
+				fmt.Printf("Name: %s\n", pokemon.Name)
+				fmt.Printf("Height: %d\n", pokemon.Height)
+				fmt.Printf("Weight: %d\n", pokemon.Weight)
+				fmt.Println("Stats:")
+				for _, stat := range pokemon.Stats {
+					fmt.Printf("  -%s: %d\n", stat.Stat.Name, stat.BaseStat)
+				}
+				fmt.Println("Types:")
+				for _, t := range pokemon.Types {
+					fmt.Printf("  - %s\n", t.Type.Name)
+				}
+				return nil
 			},
-			{
-				name:        "inspect",
-				description: "Show details of a caught Pokemon. Usage: inspect <pokemon>",
-				callbackWithArgs: func(cfg *config, args ...string) error {
-					if len(args) != 1 {
-						fmt.Println("usage: inspect <pokemon>")
-						return nil
-					}
-					pokemonName := args[0]
-
-					pokemon, ok := cfg.Pokedex[pokemonName]
-					if !ok {
-						fmt.Printf("No Pokemon with name %s has been caught!\n", pokemonName)
-						return nil
-					}
-
-					fmt.Printf("Name: %s\n", pokemon.Name)
-					fmt.Printf("Height: %d\n", pokemon.Height)
-					fmt.Printf("Weight: %d\n", pokemon.Weight)
-					fmt.Println("Stats:")
-					for _, stat := range pokemon.Stats {
-						fmt.Printf("  -%s: %d\n", stat.Stat.Name, stat.BaseStat)
-					}
-					fmt.Println("Types:")
-					for _, t := range pokemon.Types {
-						fmt.Printf("  - %s\n", t.Type.Name)
-					}
-					return nil
-				},
+		},
+		{
+			name:        "none",
+			description: "Fallback for non existing command",
+			callback: func(cfg *config) error {
+				return nil
 			},
-			{
-				name:        "none",
-				description: "Fallback for non existing command",
-				callback: func(cfg *config) error {
-					return nil
-				},
-			},
-			{
-				name:        "clear",
-				description: "Cleans Pokedex output",
-				callback: func(cfg *config) error {
-					fmt.Print("\033[H\033[2J")
-					return nil
-				},
+		},
+		{
+			name:        "clear",
+			description: "Cleans Pokedex output",
+			callback: func(cfg *config) error {
+				fmt.Print("\033[H\033[2J")
+				return nil
 			},
 		},
 	}
-
-	return &cfg
 }
 
 func commandExit(cfg *config) error {
@@ -342,9 +373,19 @@ type config struct {
 	Previous    string
 	Cache       *pokecache.Cache
 	Pokedex     map[string]Pokemon
+	// baseURL is the PokeAPI root; tests point it at a mock server.
+	baseURL string
+	// catchRoll generates the random catch roll. Tests override it for
+	// deterministic outcomes; nil means use the real rand.IntN.
+	catchRoll func(n int) int
 }
 
 const cacheInterval = 5 * time.Minute
+
+// defaultBaseURL is the live PokeAPI base URL. It can be overridden with
+// the POKEAPI_BASE_URL environment variable (used by tests that mock
+// responses with a local server).
+const defaultBaseURL = "https://pokeapi.co/api/v2"
 
 // maxBaseExperience is slightly above the highest base experience in
 // PokeAPI (~608, Blissey). Used to normalize the catch roll.
