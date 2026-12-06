@@ -250,6 +250,7 @@ func getFromPokeAPI(cfg *config, url string) (Location, error) {
 
 	// Cache hit: decode the cached bytes without any HTTP request.
 	if body, ok := cfg.Cache.Get(url); ok {
+		fmt.Printf("[cache HIT] %s\n", url)
 		if err := json.Unmarshal(body, &location); err != nil {
 			return Location{}, fmt.Errorf("cached response for %s is invalid: %w", url, err)
 		}
@@ -257,6 +258,7 @@ func getFromPokeAPI(cfg *config, url string) (Location, error) {
 	}
 
 	// Cache miss: fetch, validate the status, then decode.
+	fmt.Printf("[network fetch] %s\n", url)
 	res, err := http.Get(url)
 	if err != nil {
 		return Location{}, err
