@@ -247,6 +247,36 @@ func initCfg() *config {
 				},
 			},
 			{
+				name:        "inspect",
+				description: "Show details of a caught Pokemon. Usage: inspect <pokemon>",
+				callbackWithArgs: func(cfg *config, args ...string) error {
+					if len(args) != 1 {
+						fmt.Println("usage: inspect <pokemon>")
+						return nil
+					}
+					pokemonName := args[0]
+
+					pokemon, ok := cfg.Pokedex[pokemonName]
+					if !ok {
+						fmt.Printf("No Pokemon with name %s has been caught!\n", pokemonName)
+						return nil
+					}
+
+					fmt.Printf("Name: %s\n", pokemon.Name)
+					fmt.Printf("Height: %d\n", pokemon.Height)
+					fmt.Printf("Weight: %d\n", pokemon.Weight)
+					fmt.Println("Stats:")
+					for _, stat := range pokemon.Stats {
+						fmt.Printf("  -%s: %d\n", stat.Stat.Name, stat.BaseStat)
+					}
+					fmt.Println("Types:")
+					for _, t := range pokemon.Types {
+						fmt.Printf("  - %s\n", t.Type.Name)
+					}
+					return nil
+				},
+			},
+			{
 				name:        "none",
 				description: "Fallback for non existing command",
 				callback: func(cfg *config) error {
@@ -373,7 +403,21 @@ type LocationResult struct {
 
 type Pokemon struct {
 	Name           string `json:"name"`
+	Height         int    `json:"height"`
+	Weight         int    `json:"weight"`
 	BaseExperience int    `json:"base_experience"`
+	Stats          []struct {
+		BaseStat int `json:"base_stat"`
+		Stat     struct {
+			Name string `json:"name"`
+		} `json:"stat"`
+	} `json:"stats"`
+	Types []struct {
+		Slot int `json:"slot"`
+		Type struct {
+			Name string `json:"name"`
+		} `json:"type"`
+	} `json:"types"`
 }
 
 type LocationArea struct {
