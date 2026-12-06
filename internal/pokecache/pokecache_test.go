@@ -7,7 +7,7 @@ import (
 )
 
 func TestAddAndGet(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(5 * time.Millisecond)
 
 	key := "https://pokeapi.co/api/v2/location"
 	val := []byte("location data")
@@ -24,7 +24,7 @@ func TestAddAndGet(t *testing.T) {
 }
 
 func TestGetMissingKey(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(5 * time.Millisecond)
 
 	got, ok := cache.Get("missing-key")
 	if ok {
@@ -36,7 +36,7 @@ func TestGetMissingKey(t *testing.T) {
 }
 
 func TestAddReplacesExistingValue(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(5 * time.Millisecond)
 
 	key := "https://pokeapi.co/api/v2/location"
 	first := []byte("first")
@@ -58,7 +58,7 @@ func TestAddReplacesExistingValue(t *testing.T) {
 }
 
 func TestKeysDoNotOverwriteEachOther(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(5 * time.Millisecond)
 
 	key1 := "key-one"
 	key2 := "key-two"
@@ -80,7 +80,7 @@ func TestKeysDoNotOverwriteEachOther(t *testing.T) {
 }
 
 func TestConcurrentAccess(t *testing.T) {
-	cache := NewCache()
+	cache := NewCache(5 * time.Millisecond)
 
 	go func() {
 		for i := 0; i < 100; i++ {
